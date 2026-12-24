@@ -27,13 +27,13 @@ jobs:
       - name: Set up Android SDK tools
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK 37 preview platform
-        run: sdkmanager --channel=3 "platforms;android-37" "build-tools;36.0.0" "platform-tools"
+      - name: Install Android SDK 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
-      - name: Set up Gradle 9.4.1
+      - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '9.4.1'
+          gradle-version: '8.13'
 
       - name: Check project structure
         run: python3 scripts/check-project.py

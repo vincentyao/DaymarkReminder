@@ -23,9 +23,8 @@ assert "android.permission.INTERNET" not in permissions, "Internet permission fo
 assert "android.permission.POST_NOTIFICATIONS" in permissions
 assert "android.permission.RECEIVE_BOOT_COMPLETED" in permissions
 app_gradle = (root / "app/build.gradle.kts").read_text()
-assert "minSdk = 26" in app_gradle and "compileSdk = 37" in app_gradle
-assert 'id("org.jetbrains.kotlin.android")' not in app_gradle, "AGP 9 built-in Kotlin must not apply the external kotlin-android plugin"
+assert "minSdk = 26" in app_gradle and "compileSdk = 36" in app_gradle
 source = (root / "app/src/main/java/com/daymark/reminder/domain/ReminderDomain.kt").read_text()
 for marker in ["statusAt", "completeAt", "incompleteByCategory", "percentChange", "MonthWindow"]:
     assert marker in source, f"Domain behavior marker missing: {marker}"
-print("PASS: project structure, manifest, offline permission boundary, API 37 config, built-in Kotlin, and core feature markers")
+print("PASS: project structure, manifest, offline permission boundary, stable API 36 config, and core feature markers")
