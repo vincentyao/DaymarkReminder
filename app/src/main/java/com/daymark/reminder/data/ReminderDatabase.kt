@@ -82,16 +82,16 @@ class ReminderDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     @Synchronized
-    fun complete(id: Long, completedAt: LocalDateTime): ReminderTask? {
+    fun setCompletion(id: Long, completed: Boolean, now: LocalDateTime): ReminderTask? {
         val current = findTask(id) ?: return null
-        val completed = current.completeAt(completedAt) ?: return null
+        val updated = current.setCompletionAt(completed, now) ?: return null
         writableDatabase.update(
             TABLE,
-            completed.toValues(),
+            updated.toValues(),
             "id = ?",
             arrayOf(id.toString()),
         )
-        return completed
+        return updated
     }
 
     @Synchronized
