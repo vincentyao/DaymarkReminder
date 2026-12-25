@@ -31,6 +31,20 @@ object ReminderDomainSelfTest {
             "item can be completed on its due date" to {
                 check(task("a", today).completeAt(now)?.completedAt == now)
             },
+            "completed item can be reopened on the same day" to {
+                val done = task("a", today).copy(completedAt = now)
+                check(done.setCompletionAt(false, now.plusHours(1))?.completedAt == null)
+            },
+            "reopened item can be completed again on the same day" to {
+                val reopened = task("a", today).copy(completedAt = now)
+                    .setCompletionAt(false, now.plusHours(1))!!
+                check(reopened.setCompletionAt(true, now.plusHours(2))?.completedAt == now.plusHours(2))
+            },
+            "completion state cannot be changed after the due date" to {
+                val done = task("a", today).copy(completedAt = now)
+                check(done.setCompletionAt(false, now.plusDays(1)) == null)
+                check(task("a", today).setCompletionAt(true, now.plusDays(1)) == null)
+            },
             "an item is not silently moved to the next day" to {
                 val item = task("a", today)
                 check(item.dueDate == today)
