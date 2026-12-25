@@ -23,10 +23,16 @@ fun ReminderTask.statusAt(today: LocalDate): TaskStatus = when {
     else -> TaskStatus.PENDING
 }
 
-/** Completion is only accepted on the task's due date. A missed task stays missed. */
+/** Completion can be toggled only on the task's due date. Past tasks are immutable. */
+fun ReminderTask.setCompletionAt(completed: Boolean, now: LocalDateTime): ReminderTask? {
+    if (dueDate != now.toLocalDate()) return null
+    return copy(completedAt = if (completed) now else null)
+}
+
+/** Convenience method retained for callers that only complete a task. */
 fun ReminderTask.completeAt(now: LocalDateTime): ReminderTask? {
-    if (completedAt != null || dueDate != now.toLocalDate()) return null
-    return copy(completedAt = now)
+    if (completedAt != null) return null
+    return setCompletionAt(true, now)
 }
 
 /** The reporting window for a month. Current month is month-to-date; past months are full months. */
