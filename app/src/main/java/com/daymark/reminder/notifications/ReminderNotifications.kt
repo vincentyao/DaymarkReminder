@@ -29,7 +29,7 @@ object ReminderScheduler {
     }
 
     fun schedule(context: Context, taskId: Long): Boolean {
-        val task = ReminderDatabase(context).findTask(taskId) ?: run { Log.w("DaymarkReminder", "Alarm ignored: task missing taskId=$taskId"); return } false
+        val task = ReminderDatabase(context).findTask(taskId) ?: return false
         if (task.completedAt != null || task.dueDate != java.time.LocalDate.now()) return false
         val dueMillis = task.dueDate.atTime(task.dueTime).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         if (dueMillis <= System.currentTimeMillis()) return false
