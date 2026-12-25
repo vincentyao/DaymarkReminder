@@ -1,6 +1,9 @@
 package com.daymark.reminder
 
+import android.app.AlarmManager
 import android.app.TimePickerDialog
+import android.content.Intent
+import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -71,6 +74,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -121,6 +127,11 @@ private val Page = Color(0xFFF5F6F2)
 private val Line = Color(0xFFE6EAE4)
 
 class MainActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        ReminderScheduler.rescheduleToday(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ReminderScheduler.ensureChannel(this)
@@ -167,6 +178,12 @@ private fun DaymarkApp() {
     var editorTask by remember { mutableStateOf<ReminderTask?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ReminderTask?>(null) }
+    var showExactAlarmDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        showExactAlarmDialog = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()
+    }
 
     fun refresh() {
         scope.launch {
@@ -311,6 +328,23 @@ private fun DaymarkApp() {
                 )
             }
         }
+    }
+
+    if (showExactAlarmDialog) {
+        AlertDialog(
+            onDismissRequest = { showExactAlarmDialog = false },
+            title = { Text("开启准时提醒") },
+            text = { Text("Daymark 需要‘闹钟和提醒’特殊权限，才能在你设定的截止时间尽量准时提醒。请在系统设置中允许。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showExactAlarmDialog = false
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).setData(android.net.Uri.parse("package:${context.packageName}")))
+                    }
+                }) { Text("前往设置", color = Green) }
+            },
+            dismissButton = { TextButton(onClick = { showExactAlarmDialog = false }) { Text("稍后") } },
+        )
     }
 
     if (showEditor) {
