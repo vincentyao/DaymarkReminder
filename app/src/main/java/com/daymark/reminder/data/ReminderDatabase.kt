@@ -5,7 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.daymark.reminder.domain.ReminderTask
-import com.daymark.reminder.domain.completeAt
+import com.daymark.reminder.domain.setCompletionAt
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
