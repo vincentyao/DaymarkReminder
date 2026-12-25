@@ -33,7 +33,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -281,11 +280,14 @@ private fun DaymarkApp() {
                 MainTab.TODAY -> TodayScreen(
                     tasks = tasks,
                     now = now,
-                    onComplete = { task ->
+                    onToggleComplete = { task, checked ->
                         scope.launch {
-                            val completed = withContext(Dispatchers.IO) { database.complete(task.id, LocalDateTime.now()) }
-                            if (completed != null) {
-                                ReminderScheduler.cancel(context, task.id)
+                            val updated = withContext(Dispatchers.IO) {
+                                database.setCompletion(task.id, checked, LocalDateTime.now())
+                            }
+                            if (updated != null) {
+                                if (checked) ReminderScheduler.cancel(context, task.id)
+                                else ReminderScheduler.schedule(context, task.id)
                                 refresh()
                             }
                         }
@@ -354,7 +356,7 @@ private fun DaymarkApp() {
 private fun TodayScreen(
     tasks: List<ReminderTask>,
     now: LocalDateTime,
-    onComplete: (ReminderTask) -> Unit,
+    onToggleComplete: (ReminderTask, Boolean) -> Unit,
     onEdit: (ReminderTask) -> Unit,
     onDelete: (ReminderTask) -> Unit,
 ) {
@@ -371,14 +373,9 @@ private fun TodayScreen(
             colors = CardDefaults.cardColors(containerColor = Green),
         ) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Column {
-                        Text(today.format(DateTimeFormatter.ofPattern("M月d日 · EEEE", Locale.CHINA)), color = Color.White.copy(alpha = .88f), fontSize = 13.sp)
-                        Text("今天的进度", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = Color.White, modifier = Modifier.size(25.dp))
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(today.format(DateTimeFormatter.ofPattern("M月d日 · EEEE", Locale.CHINA)), color = Color.White.copy(alpha = .88f), fontSize = 13.sp)
+                    Text("今天的进度", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 }
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text("$completed", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
@@ -417,7 +414,7 @@ private fun TodayScreen(
                     status = task.statusAt(today),
                     late = task.completedAt == null && now.toLocalTime().isAfter(task.dueTime),
                     showActions = true,
-                    onComplete = { onComplete(task) },
+                    onToggleComplete = { checked -> onToggleComplete(task, checked) },
                     onEdit = { onEdit(task) },
                     onDelete = { onDelete(task) },
                 )
@@ -445,7 +442,7 @@ private fun TaskCard(
     status: TaskStatus,
     late: Boolean = false,
     showActions: Boolean,
-    onComplete: () -> Unit = {},
+    onToggleComplete: (Boolean) -> Unit = {},
     onEdit: () -> Unit = {},
     onDelete: () -> Unit = {},
 ) {
@@ -457,8 +454,8 @@ private fun TaskCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (showActions && status == TaskStatus.PENDING) {
-                Checkbox(checked = false, onCheckedChange = { if (it) onComplete() })
+            if (showActions && status != TaskStatus.MISSED) {
+                Checkbox(checked = isDone, onCheckedChange = { onToggleComplete(it) })
             } else {
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                     Icon(
