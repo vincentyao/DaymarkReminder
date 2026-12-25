@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.daymark.reminder.MainActivity
@@ -21,11 +22,17 @@ object ReminderScheduler {
     private const val ACTION_TASK_DUE = "com.daymark.reminder.ACTION_TASK_DUE"
     private const val EXTRA_TASK_ID = "task_id"
 
-    fun schedule(context: Context, taskId: Long) {
-        val task = ReminderDatabase(context).findTask(taskId) ?: return
-        if (task.completedAt != null || task.dueDate != java.time.LocalDate.now()) return
+    fun hasExactAlarmPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        return manager.canScheduleExactAlarms()
+    }
+
+    fun schedule(context: Context, taskId: Long): Boolean {
+        val task = ReminderDatabase(context).findTask(taskId) ?: run { Log.w("DaymarkReminder", "Alarm ignored: task missing taskId=$taskId"); return } false
+        if (task.completedAt != null || task.dueDate != java.time.LocalDate.now()) return false
         val dueMillis = task.dueDate.atTime(task.dueTime).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        if (dueMillis <= System.currentTimeMillis()) return
+        if (dueMillis <= System.currentTimeMillis()) return false
 
         val intent = Intent(context, ReminderAlarmReceiver::class.java)
             .setAction(ACTION_TASK_DUE)
@@ -37,8 +44,18 @@ object ReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        // Inexact idle-friendly local alarm: no exact-alarm special access is required.
-        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueMillis, pending)
+        if (!hasExactAlarmPermission(context)) {
+            Log.w(TAG, "Exact alarm permission missing; taskId=$taskId not scheduled")
+            return false
+        }
+        return try {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueMillis, pending)
+            Log.i(TAG, "Exact alarm scheduled; taskId=$taskId dueMillis=$dueMillis")
+            true
+        } catch (error: SecurityException) {
+            Log.e(TAG, "Exact alarm scheduling denied; taskId=$taskId", error)
+            false
+        }
     }
 
     fun cancel(context: Context, taskId: Long) {
@@ -73,16 +90,18 @@ object ReminderScheduler {
     }
 
     internal const val CHANNEL_ID = "daymark_task_reminders"
+    private const val TAG = "DaymarkReminder"
 }
 
 class ReminderAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != "com.daymark.reminder.ACTION_TASK_DUE") return
+        Log.i("DaymarkReminder", "Alarm receiver invoked")
         val taskId = intent.getLongExtra("task_id", -1L)
-        if (taskId < 0L) return
+        if (taskId < 0L) { Log.w("DaymarkReminder", "Alarm ignored: invalid taskId"); return }
         val task = ReminderDatabase(context).findTask(taskId) ?: return
         val today = java.time.LocalDate.now()
-        if (task.dueDate != today || task.statusAt(today) != TaskStatus.PENDING) return
+        if (task.dueDate != today || task.statusAt(today) != TaskStatus.PENDING) { Log.i("DaymarkReminder", "Alarm ignored: task no longer pending taskId=$taskId"); return }
 
         ReminderScheduler.ensureChannel(context)
         val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -105,8 +124,9 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             .build()
         try {
             NotificationManagerCompat.from(context).notify(taskId.hashCode(), notification)
-        } catch (_: SecurityException) {
-            // Android 13+ notification permission can be denied; the task remains saved in-app.
+            Log.i("DaymarkReminder", "Notification posted taskId=$taskId")
+        } catch (error: SecurityException) {
+            Log.e("DaymarkReminder", "Notification permission denied taskId=$taskId", error)
         }
     }
 }
