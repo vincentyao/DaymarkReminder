@@ -226,6 +226,7 @@ class ReminderDatabase(context: Context) : SQLiteOpenHelper(
         db.beginTransaction()
         try {
             db.delete(TABLE, null, null)
+            db.delete(DAILY_COPY_TABLE, null, null)
             parsed.forEach { task ->
                 db.insertOrThrow(TABLE, null, task.toValues())
             }
