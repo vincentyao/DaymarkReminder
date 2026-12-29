@@ -35,6 +35,20 @@ fun ReminderTask.completeAt(now: LocalDateTime): ReminderTask? {
     return setCompletionAt(true, now)
 }
 
+/**
+ * Creates a fresh occurrence for the immediately following calendar day.
+ * Historical occurrences are never moved or modified.
+ */
+fun ReminderTask.copyToNextDay(targetDate: LocalDate): ReminderTask? {
+    if (targetDate != dueDate.plusDays(1)) return null
+    return copy(id = 0L, dueDate = targetDate, completedAt = null)
+}
+
+/** Copies every occurrence from yesterday, resetting each copy to pending today. */
+fun copyYesterdayTasks(tasks: Iterable<ReminderTask>, today: LocalDate): List<ReminderTask> =
+    tasks.filter { it.dueDate == today.minusDays(1) }
+        .mapNotNull { it.copyToNextDay(today) }
+
 /** The reporting window for a month. Current month is month-to-date; past months are full months. */
 data class MonthWindow(
     val month: YearMonth,
