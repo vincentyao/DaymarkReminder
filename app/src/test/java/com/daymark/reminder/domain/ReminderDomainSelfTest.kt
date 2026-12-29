@@ -147,6 +147,55 @@ object ReminderDomainSelfTest {
                 val lateEvening = LocalDateTime.of(2026, 12, 24, 23, 59)
                 check(task("a", today, LocalTime.MIDNIGHT).statusAt(lateEvening.toLocalDate()) == TaskStatus.PENDING)
             },
+            "copy preserves title category and due time while changing date and resetting id" to {
+                val source = task("Prepare report", today.minusDays(1), LocalTime.of(16, 30), "Work")
+                val copy = source.copyToNextDay(today)!!
+                check(copy.id == 0L)
+                check(copy.title == source.title)
+                check(copy.category == source.category)
+                check(copy.dueTime == source.dueTime)
+                check(copy.dueDate == today)
+                check(copy.completedAt == null)
+                check(copy.statusAt(today) == TaskStatus.PENDING)
+            },
+            "copy resets a completed yesterday task to pending" to {
+                val completed = task("Done yesterday", today.minusDays(1)).copy(completedAt = now.minusDays(1))
+                val copy = completed.copyToNextDay(today)!!
+                check(copy.completedAt == null)
+                check(copy.statusAt(today) == TaskStatus.PENDING)
+            },
+            "copy yesterday helper selects only previous calendar day tasks" to {
+                val yesterday = task("yesterday", today.minusDays(1))
+                val older = task("older", today.minusDays(2))
+                val current = task("today", today)
+                val copies = copyYesterdayTasks(listOf(older, yesterday, current), today)
+                check(copies.size == 1)
+                check(copies.single().title == "yesterday")
+                check(copies.single().dueDate == today)
+            },
+            "copy helper preserves multiple tasks from yesterday" to {
+                val sources = listOf(
+                    task("A", today.minusDays(1), LocalTime.of(9, 0), "Work"),
+                    task("B", today.minusDays(1), LocalTime.of(17, 0), "Personal"),
+                )
+                val copies = copyYesterdayTasks(sources, today)
+                check(copies.size == 2)
+                check(copies.map { it.title } == listOf("A", "B"))
+                check(copies.all { it.completedAt == null && it.dueDate == today })
+            },
+            "copy cannot skip a calendar day or alter the original task" to {
+                val source = task("Original", today.minusDays(1), LocalTime.of(10, 0), "Work")
+                check(source.copyToNextDay(today.plusDays(1)) == null)
+                check(source.dueDate == today.minusDays(1))
+                check(source.id != 0L)
+            },
+            "copied task can be completed today but becomes immutable after rollover" to {
+                val copied = task("Copied", today, LocalTime.of(9, 0), "Work")
+                check(copied.statusAt(today) == TaskStatus.PENDING)
+                check(copied.setCompletionAt(true, now) != null)
+                check(copied.statusAt(today.plusDays(1)) == TaskStatus.MISSED)
+                check(copied.setCompletionAt(true, now.plusDays(1)) == null)
+            },
         )
 
         var passed = 0

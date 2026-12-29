@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -280,6 +281,21 @@ private fun DaymarkApp() {
                 MainTab.TODAY -> TodayScreen(
                     tasks = tasks,
                     now = now,
+                    onCopyYesterday = {
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                database.copyYesterdayToToday(now.toLocalDate())
+                            }
+                            result.copiedTasks.forEach { ReminderScheduler.schedule(context, it.id) }
+                            refresh()
+                            val message = when {
+                                result.alreadyCopied -> "今天已经复制过昨天的任务"
+                                result.noTasksYesterday -> "昨天没有可复制的任务"
+                                else -> "已复制 ${result.copiedTasks.size} 项到今天"
+                            }
+                            snackbars.showSnackbar(message)
+                        }
+                    },
                     onToggleComplete = { task, checked ->
                         scope.launch {
                             val updated = withContext(Dispatchers.IO) {
@@ -321,6 +337,11 @@ private fun DaymarkApp() {
             onDismiss = { showEditor = false },
             onSave = { saved ->
                 scope.launch {
+                    if (saved.id != 0L && saved.dueDate != LocalDate.now()) {
+                        showEditor = false
+                        snackbars.showSnackbar("事项已跨日，不能继续编辑")
+                        return@launch
+                    }
                     if (saved.id != 0L) ReminderScheduler.cancel(context, saved.id)
                     val persisted = withContext(Dispatchers.IO) { database.save(saved) }
                     ReminderScheduler.schedule(context, persisted.id)
@@ -356,6 +377,7 @@ private fun DaymarkApp() {
 private fun TodayScreen(
     tasks: List<ReminderTask>,
     now: LocalDateTime,
+    onCopyYesterday: () -> Unit,
     onToggleComplete: (ReminderTask, Boolean) -> Unit,
     onEdit: (ReminderTask) -> Unit,
     onDelete: (ReminderTask) -> Unit,
@@ -398,7 +420,13 @@ private fun TodayScreen(
                 Text("今日待办", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
                 Text("只记录今天，不会自动顺延", fontSize = 12.sp, color = Muted)
             }
-            AssistChip(onClick = {}, label = { Text("${items.size} 项") }, leadingIcon = { Icon(Icons.Filled.TaskAlt, null, modifier = Modifier.size(16.dp)) })
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AssistChip(onClick = {}, label = { Text("${items.size} 项") }, leadingIcon = { Icon(Icons.Filled.TaskAlt, null, modifier = Modifier.size(16.dp)) })
+                OutlinedButton(onClick = onCopyYesterday, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                    Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(15.dp))
+                    Text(" 复制昨天", fontSize = 11.sp)
+                }
+            }
         }
 
         if (items.isEmpty()) {

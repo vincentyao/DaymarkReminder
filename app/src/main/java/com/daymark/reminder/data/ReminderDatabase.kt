@@ -6,11 +6,18 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.daymark.reminder.domain.ReminderTask
 import com.daymark.reminder.domain.setCompletionAt
+import com.daymark.reminder.domain.copyYesterdayTasks
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+
+data class CopyYesterdayResult(
+    val copiedTasks: List<ReminderTask> = emptyList(),
+    val alreadyCopied: Boolean = false,
+    val noTasksYesterday: Boolean = false,
+)
 
 /** All reminder data is stored in a private SQLite database on this device. */
 class ReminderDatabase(context: Context) : SQLiteOpenHelper(
@@ -32,10 +39,21 @@ class ReminderDatabase(context: Context) : SQLiteOpenHelper(
         )
         db.execSQL("CREATE INDEX idx_reminders_due_date ON reminders(due_date)")
         db.execSQL("CREATE INDEX idx_reminders_category ON reminders(category)")
+        createDailyCopyLogTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Version 1 is the first released schema. Future schema changes should use migrations.
+        if (oldVersion < 2) createDailyCopyLogTable(db)
+    }
+
+    private fun createDailyCopyLogTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS daily_copy_log (
+                target_date TEXT PRIMARY KEY,
+                source_date TEXT NOT NULL,
+                copied_at TEXT NOT NULL
+            )""".trimIndent(),
+        )
     }
 
     @Synchronized
@@ -74,6 +92,70 @@ class ReminderDatabase(context: Context) : SQLiteOpenHelper(
             writableDatabase.update(TABLE, values, "id = ?", arrayOf(task.id.toString()))
             task
         }
+    }
+
+    /**
+     * Copies yesterday's tasks into today once per target date. A transaction keeps task rows
+     * and the idempotency marker atomic, and copied rows always start as pending.
+     */
+    @Synchronized
+    fun copyYesterdayToToday(today: LocalDate): CopyYesterdayResult {
+        val db = writableDatabase
+        var result = CopyYesterdayResult()
+        db.beginTransaction()
+        try {
+            val alreadyCopied = db.query(
+                DAILY_COPY_TABLE,
+                arrayOf("target_date"),
+                "target_date = ?",
+                arrayOf(today.toString()),
+                null,
+                null,
+                null,
+                "1",
+            ).use { it.moveToFirst() }
+
+            if (alreadyCopied) {
+                result = CopyYesterdayResult(alreadyCopied = true)
+            } else {
+                val yesterday = today.minusDays(1)
+                val sourceTasks = db.query(
+                    TABLE,
+                    COLUMNS,
+                    "due_date = ?",
+                    arrayOf(yesterday.toString()),
+                    null,
+                    null,
+                    "due_time ASC, id ASC",
+                ).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) add(cursor.toTask())
+                    }
+                }
+                val copies = copyYesterdayTasks(sourceTasks, today)
+                if (copies.isEmpty()) {
+                    result = CopyYesterdayResult(noTasksYesterday = true)
+                } else {
+                    val saved = copies.map { copy ->
+                        copy.copy(id = db.insertOrThrow(TABLE, null, copy.toValues()))
+                    }
+                    db.insertOrThrow(
+                        DAILY_COPY_TABLE,
+                        null,
+                        ContentValues().apply {
+                            put("target_date", today.toString())
+                            put("source_date", yesterday.toString())
+                            put("copied_at", LocalDateTime.now().toString())
+                        },
+                    )
+                    db.setTransactionSuccessful()
+                    result = CopyYesterdayResult(copiedTasks = saved)
+                }
+            }
+        } finally {
+            db.endTransaction()
+        }
+        return result
     }
 
     @Synchronized
@@ -144,6 +226,7 @@ class ReminderDatabase(context: Context) : SQLiteOpenHelper(
         db.beginTransaction()
         try {
             db.delete(TABLE, null, null)
+            db.delete(DAILY_COPY_TABLE, null, null)
             parsed.forEach { task ->
                 db.insertOrThrow(TABLE, null, task.toValues())
             }
@@ -173,8 +256,9 @@ class ReminderDatabase(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "daymark_reminder.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
         private const val TABLE = "reminders"
+        private const val DAILY_COPY_TABLE = "daily_copy_log"
         private val COLUMNS = arrayOf("id", "title", "category", "due_date", "due_time", "completed_at")
     }
 }
