@@ -189,6 +189,13 @@ object ReminderDomainSelfTest {
                 check(source.dueDate == today.minusDays(1))
                 check(source.id != 0L)
             },
+            "copied task can be completed today but becomes immutable after rollover" to {
+                val copied = task("Copied", today, LocalTime.of(9, 0), "Work")
+                check(copied.statusAt(today) == TaskStatus.PENDING)
+                check(copied.setCompletionAt(true, now) != null)
+                check(copied.statusAt(today.plusDays(1)) == TaskStatus.MISSED)
+                check(copied.setCompletionAt(true, now.plusDays(1)) == null)
+            },
         )
 
         var passed = 0
