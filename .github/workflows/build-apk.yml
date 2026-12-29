@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/copy-yesterday-tasks
 
 permissions:
   contents: read
