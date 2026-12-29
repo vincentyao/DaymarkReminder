@@ -337,6 +337,11 @@ private fun DaymarkApp() {
             onDismiss = { showEditor = false },
             onSave = { saved ->
                 scope.launch {
+                    if (saved.id != 0L && saved.dueDate != LocalDate.now()) {
+                        showEditor = false
+                        snackbars.showSnackbar("事项已跨日，不能继续编辑")
+                        return@launch
+                    }
                     if (saved.id != 0L) ReminderScheduler.cancel(context, saved.id)
                     val persisted = withContext(Dispatchers.IO) { database.save(saved) }
                     ReminderScheduler.schedule(context, persisted.id)
